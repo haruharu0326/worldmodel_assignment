@@ -54,6 +54,9 @@ cd worldmodel_assignment
 
 ## 参考文献
 
-- Ha, D., & Schmidhuber, J. (2018). *World Models*. arXiv:1803.10122.
+- Abel, D., Whitammer, E. S., Bhamidipaty, L. M., Kochenderfer, M., & Ramamoorthy, S. (2026). Imperfect world models are exploitable. *Advances in Neural Information Processing Systems (NeurIPS 2026)*. arXiv:2605.15960.
+  - モデル誤差によって方策の優劣が逆転する現象と、計画の限界
+- Parthasarathy, A., Kalra, N., Agrawal, R., LeCun, Y., Bounou, O., Izmailov, P., & Goldblum, M. (2026). Closing the train-test gap in world models for gradient-based planning. *Advances in Neural Information Processing Systems (NeurIPS 2026)*. arXiv:2512.09929.
+  - 予測モデルの学習と計画時の利用のずれ、モデルと実環境の差の分析
 
 <!-- TODO: 参照した論文・資料を追記 -->
