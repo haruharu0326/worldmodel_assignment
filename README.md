@@ -1,8 +1,8 @@
 # worldmodel_assignment
 
-研究計画書は章ごとに分けて掲載する予定です．目次の掲載先は `docs/research_plan/README.md` です．
+[研究計画書の目次を開く](docs/research_plan/README.md)
 
-## ディレクトリ構成（予定）
+## ディレクトリ構成
 
 ```text
 worldmodel_assignment/
