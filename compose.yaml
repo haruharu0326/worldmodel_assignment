@@ -1,0 +1,37 @@
+# 単一コンテナで複数の CPU Worker を起動し、環境確認後に終了する。
+# リポジトリ直下で実行する例
+#   docker compose config --quiet
+#   docker compose run --rm worker
+#   docker compose run --rm worker check --workers 1
+#
+# WORKER_COUNT は子プロセス数（既定 2）。CPU とメモリの上限はコンテナ全体に適用。
+# WORKER_IMAGE にはローカルにある Python 3.12 のイメージを指定する。
+
+services:
+  worker:
+    image: "${WORKER_IMAGE:-python:3.12-slim}"
+    pull_policy: never
+    entrypoint: ["python", "-B", "-u", "/app/worker.py"]
+    command: ["check"]
+    init: true
+    restart: "no"
+
+    cpus: "${WORKER_CPUS:-2.0}"
+    mem_limit: "${WORKER_MEMORY:-4g}"
+    pids_limit: 64
+    environment:
+      WORKER_COUNT: "${WORKER_COUNT:-2}"
+
+    network_mode: none
+    read_only: true
+    user: "${WORKER_USER:-1000:1000}"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
+    volumes:
+      - type: bind
+        source: ./research_tools/loops/worker.py
+        target: /app/worker.py
+        read_only: true
+        bind: {create_host_path: false}
