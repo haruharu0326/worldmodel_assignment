@@ -7,11 +7,13 @@
 ```text
 worldmodel_assignment/
 ├── README.md                   # プロジェクト概要・共同作業の手順
+├── compose.yaml                # CPU Worker用のDocker Compose設定
 ├── docs/                       # 研究資料
 │   └── research_plan/          # 研究計画書
 └── research_tools/             # 研究支援ツール・実験基盤
     ├── AGENTS.md               # AIエージェントの作業規約
     ├── agents/                 # エージェントの役割・権限
+    ├── loops/                  # CPU Workerの並列起動確認
     └── rules/                  # 研究・実験に関する規約
 ```
 
