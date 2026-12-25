@@ -6,20 +6,13 @@
 
 ```text
 worldmodel_assignment/
-├── README.md                  # 資料の読み方と共同作業の手順
-└── docs/
-    └── research_plan/
-        ├── README.md          # 研究計画書の目次
-        ├── 01_introduction.md
-        ├── 02_objective.md
-        ├── 03_methods.md
-        ├── 04_hypotheses.md
-        ├── 05_pilot_study.md
-        ├── 06_positioning.md
-        ├── 07_research_plan.md
-        ├── 08_conclusion.md
-        ├── appendix.md
-        └── references.md
+├── README.md                   # プロジェクト概要・共同作業の手順
+├── docs/                       # 研究資料
+│   └── research_plan/          # 研究計画書
+└── research_tools/             # 研究支援ツール・実験基盤
+    ├── AGENTS.md               # AIエージェントの作業規約
+    ├── agents/                 # エージェントの役割・権限
+    └── rules/                  # 研究・実験に関する規約
 ```
 
 ## プロジェクトメンバー向けの手順
