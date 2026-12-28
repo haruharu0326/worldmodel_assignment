@@ -1,17 +1,22 @@
-# 単一コンテナで複数の CPU Worker を起動し、環境確認後に終了する。
-# リポジトリ直下で実行する例
+# 単一コンテナで依存関係と CPU Worker を確認する。学習は実行しない。
+# リポジトリ直下で初回と環境定義の変更時にビルドする。
 #   docker compose config --quiet
+#   docker compose build worker
 #   docker compose run --rm worker
 #   docker compose run --rm worker check --workers 1
 #
-# WORKER_COUNT は子プロセス数（既定 2）。CPU とメモリの上限はコンテナ全体に適用。
-# WORKER_IMAGE にはローカルにある Python 3.12 のイメージを指定する。
+# 結果は .local/phase1b/ に保存。Linux では先に書き込み可能な同ディレクトリを用意し、
+# 必要に応じて WORKER_USER をホストの UID:GID に合わせる。
+# WORKER_COUNT は子プロセス数。CPU・メモリの上限はコンテナ全体に適用する。
+# ホスト側の結合試験（ビルド後）: python research_tools/tests/test_infra.py
 
 services:
   worker:
-    image: "${WORKER_IMAGE:-python:3.12-slim}"
+    build:
+      context: .
+      dockerfile: research_tools/infra/Dockerfile
     pull_policy: never
-    entrypoint: ["python", "-B", "-u", "/app/worker.py"]
+    entrypoint: ["python", "-B", "-u", "-m", "research_tools.loops.run"]
     command: ["check"]
     init: true
     restart: "no"
@@ -21,6 +26,13 @@ services:
     pids_limit: 64
     environment:
       WORKER_COUNT: "${WORKER_COUNT:-2}"
+      # 親と各 Worker で、数値ライブラリの内部並列数を 1 に固定する。
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      BLIS_NUM_THREADS: "1"
+      VECLIB_MAXIMUM_THREADS: "1"
 
     network_mode: none
     read_only: true
@@ -31,7 +43,15 @@ services:
       - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
     volumes:
       - type: bind
-        source: ./research_tools/loops/worker.py
-        target: /app/worker.py
+        source: ./research_tools/loops/run.py
+        target: /app/research_tools/loops/run.py
         read_only: true
         bind: {create_host_path: false}
+      - type: bind
+        source: ./research_tools/loops/worker.py
+        target: /app/research_tools/loops/worker.py
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: "${WORKER_OUTPUT_DIR:-./.local/phase1b}"
+        target: /output

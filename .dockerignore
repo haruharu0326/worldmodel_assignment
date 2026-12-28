@@ -1,0 +1,9 @@
+# ビルドには環境定義と確認スクリプトだけを渡す。
+**
+!research_tools/
+research_tools/*
+!research_tools/infra/
+research_tools/infra/*
+!research_tools/infra/Dockerfile
+!research_tools/infra/requirements.lock
+!research_tools/infra/check_env.py
