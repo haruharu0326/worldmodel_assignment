@@ -32,6 +32,9 @@ class EnvironmentTest(unittest.TestCase):
         self.assertTrue(service["read_only"])
         self.assertEqual(service["cpus"], 2)
         self.assertEqual(int(service["mem_limit"]), 4 * 1024**3)
+        self.assertEqual(int(service["pids_limit"]), 64)
+        self.assertEqual(service["environment"]["WORKER_CPUS"], "2.0")
+        self.assertEqual(service["environment"]["WORKER_MEMORY"], "4g")
         self.assertEqual(service["environment"]["WORKER_COUNT"], "2")
         mounts = {v["target"]: v for v in service["volumes"]}
         scripts = ("research_tools/loops/run.py", "research_tools/loops/worker.py")
@@ -70,13 +73,21 @@ class EnvironmentTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             report = json.loads(result.stdout)
             self.assertEqual(report["state"], "ok")
-            self.assertTrue(report["python"].startswith("3.12."))
+            self.assertEqual(report["python"], "3.12.16")
             self.assertEqual(report["libraries"], versions)
             self.assertTrue(report["input_read_only"])
+            quota, period = map(int, report["cpu_max"].split())
+            self.assertGreater(period, 0)
+            self.assertEqual(quota, 2 * period)
+            self.assertEqual(report["memory_max"], str(4 * 1024**3))
+            self.assertEqual(report["pids_max"], "64")
             self.assertEqual(report["threads_per_worker"], 1)
-            self.assertTrue(all(p["threads"] == 1 for p in report["thread_pools"]))
             self.assertEqual(report["worker_count"], count)
             workers = report["workers"]
+            for process in [report, *workers]:
+                pools = process["thread_pools"]
+                self.assertTrue(pools, "数値ライブラリのスレッド数を未取得")
+                self.assertTrue(all(p["threads"] == 1 for p in pools), pools)
             self.assertEqual([w["worker"] for w in workers], list(range(1, count + 1)))
             self.assertEqual(len({w["pid"] for w in workers}), count)
             self.assertEqual(len({w["parent_pid"] for w in workers}), 1)
