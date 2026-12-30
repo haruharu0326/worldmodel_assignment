@@ -16,7 +16,7 @@ DIGEST = "a" * 64
 
 def synthetic(uid="toy-1", stage="run"):
     file = dict(count=2, bytes=12, sha256="b" * 64)
-    return dict(
+    result = dict(
         run_id=uid, original_run_id=None, rerun_reason=None, status="completed",
         started_at="2026-12-30T00:00:00Z", ended_at="2026-12-30T00:00:01Z",
         elapsed_seconds=1, peak_memory_bytes=1024, outputs={"scores.csv": file},
@@ -25,6 +25,20 @@ def synthetic(uid="toy-1", stage="run"):
                       environment={"profile": "fixture"}, conditions={"states": 2},
                       code={"version": "toy-1"}, checker={"version": "toy-check"},
                       input_files={"x.csv": file}))
+    if stage == "select":
+        result["outputs"] = {"choices.json": dict(file, count=1)}
+    return result
+
+
+def evaluation(parent="parent", digest=DIGEST):
+    record = synthetic("child", "evaluate")
+    record["outputs"] = {"summary.json": dict(count=1, bytes=20, sha256="f"*64)}
+    record["contract"]["upstream"] = dict(run_id=parent, sha256=digest)
+    record["contract"]["input_files"].update({
+        f"runs/{parent}/choices.json": dict(count=1, bytes=12, sha256="b"*64),
+        f"runs/{parent}/run.json": dict(count=1, bytes=100, sha256=digest),
+    })
+    return record
 
 
 class CatalogTests(unittest.TestCase):
@@ -87,22 +101,42 @@ class CatalogTests(unittest.TestCase):
             ("parent", "different", 10, DIGEST), ("parent", "toy", 11, DIGEST),
             ("parent", "toy", 10, "c"*64)
         ]:
-            r = synthetic("child", "evaluate")
-            r["contract"].update(upstream=dict(run_id=uid, sha256=digest),
-                                 experiment_id=exp, seeds={"train": seed})
+            r = evaluation(uid, digest)
+            r["contract"].update(experiment_id=exp, seeds={"train": seed})
             with self.subTest(parent=uid, exp=exp, seed=seed, digest=digest):
                 with self.assertRaisesRegex(db._Conflict, "upstream"):
                     self.write(r, "d"*64)
         self.assertEqual(self.counts(), [1, 2, 4, 2])
-        r["contract"]["upstream"]["sha256"] = DIGEST
-        self.write(r, "d"*64)
-        self.assertEqual(self.counts(), [1, 3, 6, 3])
+        self.write(evaluation(), "d"*64)
+        self.assertEqual(self.counts(), [1, 3, 8, 3])
 
-    @contextmanager
-    def postgresql(self):
+    def test_stage_and_artifacts_must_agree(self):
+        for stage in ("evalute", "Evaluate", "", None, "select", "evaluate", "run"):
+            with self.subTest(stage=stage):
+                record = synthetic()
+                record["contract"]["stage"] = stage
+                record["outputs"] = {"summary.json": dict(count=1, bytes=1, sha256="c"*64)}
+                with self.assertRaises(db._Conflict):
+                    self.write(record)
+        self.assertEqual(self.counts(), [0]*4)
+
+    def test_missing_or_mismatched_parent_artifacts(self):
+        self.write(synthetic("parent", "select"))
+        for name in ("runs/parent/choices.json", "runs/parent/run.json"):
+            for missing in (True, False):
+                with self.subTest(path=name, missing=missing):
+                    record = evaluation()
+                    inputs = record["contract"]["input_files"]
+                    if missing:
+                        del inputs[name]
+                    else:
+                        inputs[name]["sha256"] = "c"*64
+                    with self.assertRaisesRegex(db._Conflict, "upstream"):
+                        self.write(record)
+                    self.assertEqual(self.counts(), [1, 1, 2, 1])
+
+    def local_url(self):
         import sqlalchemy as sa
-        from alembic import command
-        from alembic.config import Config
 
         url = sa.engine.make_url(os.environ["TEST_DATABASE_URL"])
         host = url.query.get("host", url.host)
@@ -110,7 +144,15 @@ class CatalogTests(unittest.TestCase):
         self.assertFalse(set(url.query) - {"host", "port"})
         self.assertTrue(isinstance(host, str) and
                         (host in ("localhost", "127.0.0.1", "::1") or host.startswith("/")))
-        engine = sa.create_engine(url, hide_parameters=True, poolclass=sa.pool.NullPool)
+        return url
+
+    @contextmanager
+    def postgresql(self):
+        import sqlalchemy as sa
+        from alembic import command
+        from alembic.config import Config
+
+        engine = sa.create_engine(self.local_url(), hide_parameters=True, poolclass=sa.pool.NullPool)
         self.addCleanup(engine.dispose)
         schema = "test_wm_" + uuid4().hex
         with engine.connect() as conn:
@@ -129,6 +171,24 @@ class CatalogTests(unittest.TestCase):
             self.assertIsNone(conn.scalar(sa.text("SELECT to_regnamespace(:s)"), {"s": schema}))
 
     @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"), "optional PostgreSQL test")
+    def test_autocommit_rejected_before_sql(self):
+        import sqlalchemy as sa
+
+        engine = sa.create_engine(self.local_url(), isolation_level="AUTOCOMMIT", hide_parameters=True)
+        self.addCleanup(engine.dispose)
+
+        @sa.event.listens_for(engine, "before_cursor_execute")
+        def block_sql(*args):
+            self.fail("no SQL may be issued in AUTOCOMMIT")
+
+        with self.assertRaisesRegex(db._Conflict, "AUTOCOMMIT"):
+            db._write(engine, synthetic(), DIGEST, {})
+        with engine.begin() as conn:
+            self.assertTrue(conn.in_transaction())
+            with self.assertRaisesRegex(db._Conflict, "AUTOCOMMIT"):
+                db._write(conn, synthetic(), DIGEST, {})
+
+    @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"), "optional PostgreSQL test")
     def test_postgresql_17(self):
         import sqlalchemy as sa
 
@@ -145,6 +205,10 @@ class CatalogTests(unittest.TestCase):
             q = """SELECT r.train_seed, r.conditions->>'states', m.value
                    FROM runs r JOIN metrics m USING (run_id) WHERE m.name='mean_score'"""
             self.assertEqual(tuple(conn.exec_driver_sql(q).one()), ("10", "2", 5.0))
+            with self.assertRaises(sa.exc.IntegrityError), conn.begin_nested():
+                conn.exec_driver_sql("UPDATE runs SET stage='evalute'")
+            with self.assertRaises(sa.exc.IntegrityError), conn.begin_nested():
+                conn.exec_driver_sql("UPDATE runs SET stage='evaluate'")
 
     @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"), "optional PostgreSQL test")
     def test_public_registration_with_phase2a(self):
@@ -182,3 +246,45 @@ class CatalogTests(unittest.TestCase):
                 save(digest)
             self.assertEqual(conn.exec_driver_sql("SELECT count(*) FROM runs").scalar(), 1)
             self.assertEqual(conn.exec_driver_sql("SELECT value FROM metrics").scalar(), 5.0)
+
+    @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"), "optional PostgreSQL test")
+    def test_selection_receipt_with_phase2a(self):
+        from importlib.util import find_spec
+        from tempfile import TemporaryDirectory
+
+        if find_spec("research_tools.harness") is None:
+            self.skipTest("optional Phase 2A integration")
+        from research_tools.harness import run_record as rr
+        from research_tools.tests.phase2a_fixture import fixture
+
+        with TemporaryDirectory() as tmp, self.postgresql() as conn:
+            source, spec, env = fixture(Path(tmp))
+
+            def save(uid, stage, name, value, **extra):
+                job = dict(spec, stage=stage, outputs={name: {"count": 1}}, **extra)
+
+                def current():
+                    return rr.snapshot(job, source, env)
+
+                folder = rr.start(source / "runs", current, operator="test", run_id=uid)
+                rr.publish(folder / name, value)
+                rr.finish(folder, current, elapsed_seconds=1, peak_memory_bytes=1024)
+                digest = rr.sha(folder / "run.json")
+                register(conn, folder, current, expected_id=uid, trusted_sha256=digest)
+                return digest
+
+            digest = save("parent", "select", "choices.json", [0, 1])
+            parent = dict(run_id="parent", sha256=digest)
+            inputs = {f"runs/parent/{name}": {"count": 1} for name in ("run.json", "choices.json")}
+            summary = dict(C=1, D=2, L_short=3, L_full=1, retained=0.5)
+            path = source / "runs/parent/choices.json"
+            original = path.read_bytes()
+            path.write_bytes(b"[1,0]")
+            with self.assertRaisesRegex(rr.Hold, "upstream"):
+                save("bad", "evaluate", "summary.json", summary, upstream=parent, inputs=inputs)
+            self.assertEqual(conn.exec_driver_sql("SELECT count(*) FROM runs").scalar(), 1)
+            self.assertEqual(conn.exec_driver_sql("SELECT count(*) FROM metrics").scalar(), 0)
+            path.write_bytes(original)
+            save("ok", "evaluate", "summary.json", summary, upstream=parent, inputs=inputs)
+            self.assertEqual(conn.exec_driver_sql("SELECT count(*) FROM runs").scalar(), 2)
+            self.assertEqual(dict(conn.exec_driver_sql("SELECT name, value FROM metrics").all()), summary)

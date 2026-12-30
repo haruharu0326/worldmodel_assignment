@@ -40,17 +40,50 @@ def _extract_metrics(rr, folder, outputs):
     return result
 
 
+def _check_stage(execute, run):
+    """Tie evaluation inputs to the exact selection already in this catalog."""
+    data = run["contract"]
+    stage = data.get("stage", "run")
+    if stage not in ("run", "select", "evaluate"):
+        raise _Conflict("unknown stage")
+    for name, required in (("choices.json", "select"), ("summary.json", "evaluate")):
+        if (name in run["outputs"]) != (stage == required):
+            raise _Conflict(f"{name} inconsistent with stage")
+    if stage != "evaluate":
+        if "upstream" in data:
+            raise _Conflict("unexpected upstream")
+        return
+
+    parent = data.get("upstream")
+    if not isinstance(parent, dict) or not isinstance(parent.get("run_id"), str):
+        raise _Conflict("missing upstream")
+    uid, receipt = parent["run_id"], parent.get("sha256")
+    files = data["input_files"]
+    manifest = files.get(f"runs/{uid}/run.json", {}).get("sha256")
+    choices = files.get(f"runs/{uid}/choices.json", {}).get("sha256")
+    if not receipt or receipt != manifest or not choices:
+        raise _Conflict("missing or inconsistent upstream inputs")
+    match = execute("""SELECT 1 FROM runs r JOIN artifacts a ON a.run_id=r.run_id
+                       WHERE r.run_id=:uid AND r.stage='select'
+                         AND r.experiment_id=:experiment AND r.train_seed=:seed
+                         AND r.manifest_sha256=:manifest AND a.role='output'
+                         AND a.path='choices.json' AND a.sha256=:choices""",
+                    dict(uid=uid, experiment=data["experiment_id"], seed=str(data["seeds"]["train"]),
+                         manifest=manifest, choices=choices)).fetchone()
+    if not match:
+        raise _Conflict("missing or inconsistent upstream selection")
+
+
 def _insert(execute, run, digest, metrics):
     """Private projection into an existing transaction. The caller handles verification."""
     data = run["contract"]
+    _check_stage(execute, run)
     exp = {k: data[k] for k in ("experiment_id", "purpose", "source_kind", "analysis")}
     values = {k: run[k] for k in ("run_id", "original_run_id", "rerun_reason", "status",
                                   "started_at", "ended_at", "elapsed_seconds", "peak_memory_bytes")}
     provenance = {k: data[k] for k in ("code", "checker", "seeds", "environment",
                                       "model_pair", "task", "split", "upstream") if k in data}
     parent = data.get("upstream", {})
-    if not isinstance(parent, dict):
-        raise _Conflict("invalid upstream")
     values.update(experiment_id=exp["experiment_id"], stage=data.get("stage", "run"),
                   provenance=json.dumps(provenance, allow_nan=False),
                   upstream_run_id=parent.get("run_id"), plan_tag=data["plan_tag"],
@@ -65,15 +98,6 @@ def _insert(execute, run, digest, metrics):
                           AND analysis=:analysis""", exp).fetchone()
     if not identity:
         raise _Conflict("experiment metadata conflict")
-    if values["stage"] == "evaluate" or "upstream" in data:
-        previous = execute("""SELECT stage FROM runs WHERE run_id=:uid
-                              AND experiment_id=:experiment_id AND train_seed=:train_seed
-                              AND manifest_sha256=:digest""",
-                           dict(uid=parent.get("run_id"), digest=parent.get("sha256"),
-                                experiment_id=exp["experiment_id"], train_seed=values["train_seed"])
-                           ).fetchone()
-        if not previous or (values["stage"] == "evaluate" and previous[0] != "select"):
-            raise _Conflict("missing or inconsistent upstream")
     inserted = execute("""INSERT INTO runs
         (run_id, experiment_id, original_run_id, rerun_reason, upstream_run_id, stage, status,
          plan_tag, code_version, train_seed, conditions, provenance, profile, started_at, ended_at,
@@ -95,16 +119,24 @@ def _insert(execute, run, digest, metrics):
                 dict(run_id=run["run_id"], name=key, value=val))
 
 
+def _require_transaction(conn):
+    # SQLAlchemy's in_transaction() may also be true under DBAPI AUTOCOMMIT.
+    if conn.dialect.detect_autocommit_setting(conn.connection.dbapi_connection):
+        raise _Conflict("AUTOCOMMIT is not supported for registration")
+
+
 def _write(engine, run, digest, metrics):
     import sqlalchemy as sa
 
     if isinstance(engine, sa.engine.Connection):
+        _require_transaction(engine)
         if not engine.in_transaction():
             raise _Conflict("external connection must own a transaction")
         with engine.begin_nested():
             _insert(lambda sql, args: engine.execute(sa.text(sql), args), run, digest, metrics)
     else:
         with engine.begin() as conn:
+            _require_transaction(conn)
             _insert(lambda sql, args: conn.execute(sa.text(sql), args), run, digest, metrics)
 
 
