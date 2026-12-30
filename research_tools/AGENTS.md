@@ -42,8 +42,17 @@
 
 AIの提案文を実行条件や数値計算の入力に使わない。承認範囲を超える条件変更や追加実行が必要なときは、該当する処理を止めて研究者の判断を求める。実験の実行と結果の公開については、それぞれの承認範囲を確認する。
 
+## どの研究計画書を使うか
+
+実験前に適用する計画書の版を特定する。手元と公開版の差や未照合の箇所を明記し、条件を特定できない比較は保留する。
+
+- **新しい実験**　研究者が承認した計画書の版を確認し、[実行記録](rules/experiment_management.md)にタグを残す。実装予定や改訂案だけで仮説や判定条件を変更しない。
+- **過去の実験の再現**　元の実行記録が示す計画書の版と条件を使う。
+- **計画書の改訂**　研究者が承認した範囲で、基準版の参照と[研究の妥当性](rules/research_integrity.md)の版別条件を更新する。過去の実行記録は保持する。
+
+現行の基準は[研究計画書 v1.0.0](https://github.com/haruharu0326/worldmodel_assignment/blob/v1.0.0/docs/research_plan/README.md)。この版で実験する前に、同じタグの[第7章](https://github.com/haruharu0326/worldmodel_assignment/blob/v1.0.0/docs/research_plan/07_research_plan.md)と[付録C](https://github.com/haruharu0326/worldmodel_assignment/blob/v1.0.0/docs/research_plan/appendix.md#appendix-c)の該当箇所を確認する。
+
 ## 適用範囲と報告
 
-- 実験の基準は[研究計画書 v1.0.0](https://github.com/haruharu0326/worldmodel_assignment/blob/v1.0.0/docs/research_plan/README.md)。実験前に[第7章](../docs/research_plan/07_research_plan.md)と[付録C](../docs/research_plan/appendix.md#appendix-c)の該当箇所を確認する。手元と公開版の差や未照合の箇所は明記する。
 - 個人用ファイルは既定でGitに追加しない。共有資料や他のメンバーの環境への変更は、明示的に依頼された範囲に限る。
 - 終了時は、実施内容、根拠となるファイル、検証結果、未確認事項を日本語で簡潔に返す。実験時は[実行記録の書式](rules/experiment_management.md)を使う。検算の完了、主張の採否、公開の承認は別々に報告する。
