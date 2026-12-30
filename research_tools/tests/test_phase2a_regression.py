@@ -167,3 +167,87 @@ class Review(unittest.TestCase):
             with self.assertRaisesRegex(rr.Hold, "external"):
                 rr.reuse(self.folder, self.current, expected_id=self.folder.name,
                          trusted_sha256=digest)
+
+
+class Consistency(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.source, self.spec, self.env = fixture(self.root)
+        self.spec["outputs"]["zzz.json"] = {"count": 1}
+        self.folder = rr.start(self.root, self.current, operator="test")
+        self.score = self.folder / "scores.csv"
+        self.score.write_text("state,score\n0,4\n1,6\n", encoding="utf-8")
+        self.last = self.folder / "zzz.json"
+        self.last.write_bytes(b"{}")
+
+    def current(self):
+        return rr.snapshot(self.spec, self.source, self.env)
+
+    def finish(self):
+        return rr.finish(self.folder, self.current, elapsed_seconds=1, peak_memory_bytes=100)
+
+    def reuse(self, digest):
+        return rr.reuse(self.folder, self.current, expected_id=self.folder.name,
+                        trusted_sha256=digest)
+
+    def change_during_last_hash(self, target):
+        sha = rr.sha
+
+        def change(path):
+            if path == self.last:
+                target.write_bytes(b"changed after inspection")
+            return sha(path)
+
+        return patch.object(rr, "sha", side_effect=change)
+
+    def test_finish_rechecks_earlier_output(self):
+        with self.change_during_last_hash(self.score), self.assertRaises(rr.Hold):
+            self.finish()
+        self.assertEqual(rr.read(self.folder / "run.json")["status"], "failed")
+
+    def test_reuse_rechecks_inputs_code_and_outputs(self):
+        self.finish()
+        digest = rr.sha(self.folder / "run.json")
+        for target in (self.source / "x.csv", self.source / "toy.py",
+                       self.source / "check.py", self.score):
+            with self.subTest(path=target.name):
+                original = target.read_bytes()
+                try:
+                    with self.change_during_last_hash(target), self.assertRaises(rr.Hold):
+                        self.reuse(digest)
+                finally:
+                    target.write_bytes(original)
+        self.reuse(digest)
+
+    def test_cleanup_failure_after_publication_is_only_a_warning(self):
+        with patch.object(Path, "unlink", side_effect=OSError("cleanup")), \
+                self.assertLogs(rr.__name__, "WARNING"):
+            result = self.finish()
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result, self.reuse(rr.sha(self.folder / "run.json")))
+
+    def test_cleanup_does_not_mask_publication_error(self):
+        self.finish()
+        digest = rr.sha(self.folder / "run.json")
+        with patch.object(Path, "unlink", side_effect=OSError("cleanup")), \
+                self.assertLogs(rr.__name__, "WARNING"), self.assertRaises(FileExistsError):
+            self.finish()
+        self.reuse(digest)
+
+    def test_observe_checks_loaded_modules_including_sklearn(self):
+        import sys
+        from types import SimpleNamespace
+
+        loaded = {("sklearn" if k == "scikit-learn" else k): SimpleNamespace(__version__=v)
+                  for k, v in rr.LOCK.items()}
+        loaded["threadpoolctl"].threadpool_info = lambda: []
+        params = dict(profile="pr22-cpu", image="test", workers=1,
+                      cpu_model="test", base_image=rr.BASE)
+        with patch.dict(sys.modules, loaded), patch.object(rr, "version", rr.LOCK.__getitem__):
+            self.assertEqual(rr.observe(**params)["libraries"], rr.LOCK)
+            for name, module in loaded.items():
+                with self.subTest(name=name), patch.object(module, "__version__", "old"):
+                    with self.assertRaisesRegex(rr.Hold, "loaded"):
+                        rr.observe(**params)

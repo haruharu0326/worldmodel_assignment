@@ -2,10 +2,12 @@
 import csv
 import hashlib
 import json
+import logging
 import math
 import os
 import platform
 import re
+import sys
 import tempfile
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -71,7 +73,12 @@ def publish(path, obj):
             os.fsync(f.fileno())
         os.link(tmp, path)
     finally:
-        Path(tmp).unlink(missing_ok=True)
+        # os.link is the publication point. Cleanup must not undo its outcome
+        # or mask the original write/link exception.
+        try:
+            Path(tmp).unlink(missing_ok=True)
+        except OSError as exc:
+            logging.getLogger(__name__).warning("temporary file cleanup failed: %s (%s)", tmp, exc)
 
 
 def fields(obj, keys, where):
@@ -123,6 +130,22 @@ def check_link(path):
     return {"name": path.name, "sha256": hashlib.sha256(raw).hexdigest()}
 
 
+def _versions(extras):
+    """A long-lived kernel can still be using the old module after an upgrade."""
+    libraries = {}
+    for package in (*LOCK, *extras):
+        installed = version(package)
+        name = "sklearn" if package == "scikit-learn" else package.replace("-", "_")
+        module = sys.modules.get(name)
+        if module is not None:
+            loaded = getattr(module, "__version__", None)
+            if package in LOCK or loaded is not None:
+                require(loaded == installed,
+                        f"{package}: loaded={loaded} installed={installed}, restart the kernel")
+        libraries[package] = installed
+    return libraries
+
+
 def observe(*, profile, image, workers, cpu_model, extras=(), gpu=None, base_image=None):
     """Call in the actual process, inside its thread limit, after numerical imports."""
     from threadpoolctl import threadpool_info
@@ -135,7 +158,7 @@ def observe(*, profile, image, workers, cpu_model, extras=(), gpu=None, base_ima
               "version": p.get("version")} for p in threadpool_info()]
     return dict(profile=profile, image=image, base_image=base_image,
                 python=platform.python_version(), system=platform.system(),
-                libraries={k: version(k) for k in (*LOCK, *extras)},
+                libraries=_versions(extras),
                 architecture=platform.machine(), cpu_model=cpu_model, worker_count=workers,
                 cpu_max=limit("cpu.max"), memory_max=limit("memory.max"),
                 thread_pools=sorted(pools, key=canonical), gpu=gpu)
@@ -264,8 +287,19 @@ def fingerprint(p):
     return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
 
 
-def inventory(root, rules, *, output=False):
+def _recheck(watched):
+    """Detect changes to earlier files while later artifacts were being read."""
+    for path, before in watched:
+        try:
+            unchanged = path.resolve(strict=True) == path and fingerprint(path) == before
+        except OSError as exc:
+            raise Hold(f"{path.name}: unavailable during verification") from exc
+        require(unchanged, f"{path.name}: changed during verification")
+
+
+def inventory(root, rules, *, output=False, watched=None):
     items, files = {}, set()
+    checked = []
     for name, rule in rules.items():
         p = file_at(root, name)
         before = fingerprint(p)
@@ -300,6 +334,11 @@ def inventory(root, rules, *, output=False):
         require(fingerprint(p) == before, name + ": changed during verification")
         if "sha256" in rule:
             require(items[name]["sha256"] == rule["sha256"], name + ".sha256")
+        checked.append((p, before))
+    if watched is None:
+        _recheck(checked)
+    else:
+        watched.extend(checked)
     return items
 
 
@@ -308,12 +347,17 @@ def inventory(root, rules, *, output=False):
 _capture = ContextVar("run_snapshot_receipt", default=None)
 
 
-def fresh(current):
+def fresh(current, *, watched=None):
     receipts = []
     token = _capture.set(receipts)
     try:
         value = current()
-        require(receipts and seal(value) == receipts[-1], "current() must return a fresh snapshot")
+        require(receipts and seal(value) == receipts[-1][0], "current() must return a fresh snapshot")
+        checked = receipts[-1][1]
+        if watched is None:
+            _recheck(checked)
+        else:
+            watched.extend(checked)
         return value
     finally:
         _capture.reset(token)
@@ -325,15 +369,19 @@ def snapshot(spec, source, environment):
     validate(s)
     require("input_files" not in s and "environment" not in s, "use original spec, not contract")
     validate_environment(environment)
+    checked = []
     for role in ("code", "checker"):
         if "path" in s[role]:
-            digest = sha(file_at(source, s[role]["path"]))
+            path = file_at(source, s[role]["path"])
+            checked.append((path, fingerprint(path)))
+            digest = sha(path)
             require(s[role].get("sha256", digest) == digest, role + ".sha256")
             s[role]["sha256"] = digest
-    s["input_files"] = inventory(source, s["inputs"])
+    s["input_files"] = inventory(source, s["inputs"], watched=checked)
     s["environment"] = json.loads(canonical(environment))
+    _recheck(checked)
     if (receipts := _capture.get()) is not None:
-        receipts.append(seal(s))
+        receipts.append((seal(s), checked))
     return s
 
 
@@ -407,9 +455,12 @@ def finish(folder, current, *, elapsed_seconds, peak_memory_bytes, failure=None,
             require(type(elapsed_seconds) in (int, float) and math.isfinite(elapsed_seconds)
                     and elapsed_seconds >= 0, "elapsed_seconds")
             check_bounds(record)
-            match(record["contract"], fresh(current), "contract")
-            record["outputs"] = inventory(folder, record["contract"]["outputs"], output=True)
+            watched = []
+            match(record["contract"], fresh(current, watched=watched), "contract")
+            record["outputs"] = inventory(folder, record["contract"]["outputs"],
+                                          output=True, watched=watched)
             check_start(folder, record)
+            _recheck(watched)
             record["status"] = "completed"
         else:
             known(failure, "failure")
@@ -457,9 +508,13 @@ def reuse(folder, current, *, expected_id, trusted_sha256=None):
             known(r["rerun_reason"], "rerun_reason")
         else:
             require(r["rerun_reason"] is None, "reason without original_id")
-        match(r["contract"], fresh(current), "contract")
-        match(r["outputs"], inventory(folder, r["contract"]["outputs"], output=True), "outputs")
+        watched = []
+        match(r["contract"], fresh(current, watched=watched), "contract")
+        match(r["outputs"], inventory(folder, r["contract"]["outputs"],
+                                     output=True, watched=watched), "outputs")
+        check_start(folder, r)
         require(path.read_bytes() == raw, "run.json changed during verification")
+        _recheck(watched)
         return r
     except Hold:
         raise
