@@ -2,55 +2,91 @@
 
 世界モデルの予測精度と，その予測に基づく行動選択の信頼性との関係を調べます．
 
-[研究計画書の目次](docs/research_plan/README.md) ｜ [先行研究との比較と主張の根拠](docs/research_evidence.md)
+[研究計画書](docs/research_plan/README.md) ｜ [先行研究との比較と主張の根拠](docs/research_evidence.md) ｜ [メンバー向けの手順](#プロジェクトメンバー向けの手順)
+
+## 実験基盤でできること
+
+- [選択・採点](research_tools/harness/selection/README.md)　候補を予測値だけで選び，選択を確定してから実測報酬で採点します．
+- [実験記録](research_tools/harness/README.md)　実行ごとに条件と結果を保存します．再利用時には入力，コード，実行環境，出力を記録と照合します．
+- [検索用の台帳](research_tools/database/README.md)　結果の原本はファイルで保管します．照合済みの記録を PostgreSQL 17 に登録すると，条件や指標で検索できます．
 
 ## ディレクトリ構成
 
 ```text
 worldmodel_assignment/
 ├── .github/
-│   └── workflows/              # GitHub Actions の設定
+│   └── workflows/              # Worker と Phase 2 の CI
 ├── README.md                   # プロジェクト概要・共同作業の手順
-├── compose.yaml                # CPU Worker用のDocker Compose設定
-├── docs/                       # 研究資料
+├── compose.yaml                # CPU Worker の起動設定
+├── compose.db.yaml             # PostgreSQL の起動設定
+├── docs/
 │   ├── research_evidence.md    # 先行研究比較表・主張と根拠の対応表
 │   └── research_plan/          # 研究計画書
-└── research_tools/             # 研究支援ツール・実験基盤
-    ├── AGENTS.md               # AIエージェントの作業規約
+└── research_tools/
+    ├── AGENTS.md               # AI エージェントの作業規約
     ├── agents/                 # エージェントの役割・権限
+    ├── database/               # 台帳の作成・登録・検索
+    ├── harness/                # 実験記録・再利用・選択・採点
     ├── infra/                  # Dockerfile・依存関係・環境検査
-    ├── loops/                  # CPU Workerの並列起動確認
+    ├── loops/                  # CPU Worker の並列起動確認
     ├── rules/                  # 研究・実験に関する規約
-    └── tests/                  # 試験コード
+    └── tests/                  # 試験コード・人工データの通し試験
 ```
 
-## CPU Worker の動作確認
+## GitHub Actions での確認
 
-[Worker の CI](.github/workflows/research-ci.yml) は，`main` 向けの PR で次のファイルを変更すると自動で動きます．README などの文書だけの変更では起動しません．
+PR の **Checks** または下表の実行履歴で，対象コミットと各ステップの結果を確認します．ログの確認だけなら，手元で Docker を起動する必要はありません．どちらの CI も世界モデルの学習や本実験は実行しません．
 
-- `research_tools/infra/`・`research_tools/loops/` 配下（`.md` を除く）と `research_tools/tests/test_infra*.py`
-- `compose.yaml`，`.dockerignore`，`.github/workflows/research-ci.yml`
+| 実行履歴 | 現在の main で確認する内容 | 制限時間 |
+| --- | --- | --- |
+| [Worker](https://github.com/haruharu0326/worldmodel_assignment/actions/workflows/research-ci.yml) | 資源上限などを模擬する単体試験9件と，Docker で実測する結合試験1件 | 10分 |
+| [Phase 2](https://github.com/haruharu0326/worldmodel_assignment/actions/workflows/phase2-ci.yml) | CI の判定4件，実験記録39件，SQLite 8件，選択・採点23件，PostgreSQL 結合4件の計78件と，人工データの通し試験 | 20分 |
 
-PR の **Checks** または [Actions の実行履歴](https://github.com/haruharu0326/worldmodel_assignment/actions/workflows/research-ci.yml) で，対象のコミットと `worker` ジョブのログを確認します．手動で確認する場合は，実行履歴の **Run workflow** を選びます．
+**Worker** では，コンテナ全体の実効上限（2 CPU・4 GiB・PID 64）と，親子プロセスで数値ライブラリの各スレッドプールが1スレッドに制限されていることを確認します．Worker 数を2と1にして起動すると，それぞれ1件の JSON が保存されます．0を指定したときは，保存せずにエラーになることも確認します．
 
-| 試験 | 確認すること |
-| --- | --- |
-| [単体試験](research_tools/tests/test_infra_checks.py)（9件） | ホスト上で資源上限やスレッド数を模擬し，異常値や取得漏れを検出できるかを確認します． |
-| [結合試験](research_tools/tests/test_infra.py)（1件） | Docker 内の実効上限，依存関係，入力の読み取り専用設定を確認します．Worker 数が 2 と 1 のときは各1件の JSON を保存し，0 のときは保存せずに拒否します． |
+**Phase 2 の通し試験** では，次の手順で人工データを検証します．
 
-上限はコンテナ全体で **2 CPU・4 GiB・PID 64** です．親プロセスと各 Worker で，数値ライブラリの各スレッドプールを 1 スレッドに制限します．
+1. CI 専用の Docker イメージで，2状態・各3候補から予測値だけで選択します．実測報酬の表は採点時にだけ使います．
+2. ホストで状態別の全項目と平均を検算し，選択と採点の記録を試験用の PostgreSQL に登録します．DB 接続情報は Worker に渡しません．
+3. 親子の実行記録2件，出力3件，指標5件を原本と照合し，試験用の登録をロールバックします．
 
-両試験の件数とスキップなしの `OK`，保存した JSON 2件が合格条件です．必要な試験のスキップは[共通の試験方針](research_tools/AGENTS.md#共通の試験方針)に従い「未実施」とします．このジョブの確認範囲に，DB 登録，通し試験，世界モデルの学習・評価は含みません．
+### いつ実行されるか
 
-### 手元で再確認する場合
+`main` 向けの PR で，下記のファイルやディレクトリを変更すると自動実行されます．`research_tools/` 配下の `.md` は除外され，ルートの README だけを変更した場合も起動しません．
 
-リポジトリ直下で Python 3.12 を使います．単体試験は Docker なしで実行できます．
+- **両方**　`research_tools/infra/`・`research_tools/loops/` 配下，`research_tools/tests/test_infra*.py`，`compose.yaml`，`.dockerignore`
+- **Worker のみ**　[Worker のワークフロー](.github/workflows/research-ci.yml)
+- **Phase 2 のみ**　`research_tools/harness/`・`research_tools/database/` 配下，`research_tools/tests/` 直下のその他の Python ファイル，`compose.db.yaml`，[Phase 2 のワークフロー](.github/workflows/phase2-ci.yml)
+
+手動実行する場合は，実行履歴の **Run workflow** から対象ブランチを選びます．Phase 2 の `require_e2e` は，必要な機能が揃っていない場合に失敗させる設定です（既定はオン）．機能が揃っていれば，オフでも通し試験を実行します．
+
+### 結果の読み方
+
+- 必須試験は，規定件数の成功とスキップ0件が合格条件です．通し試験は，実行概要に「人工データの通し試験成功」と表示されたことを確認します．
+- 必要な試験がスキップされた場合は「未実施」です．変更内容から不要な試験は理由を添えて「対象外」とします．
+- [共通の試験方針](research_tools/AGENTS.md#共通の試験方針) に沿って，CI の結果は自己点検として扱います．PR 本文には対象の版，結果とログへのリンク，追加検証，未確認の範囲を記します．
+
+## 手元で再確認する場合
+
+リポジトリ直下で Python 3.12 を使います．依存パッケージは仮想環境にインストールしてください．
+
+<details>
+<summary>Docker や DB サーバーを使わない単体試験</summary>
+
+実験記録の試験には，ハードリンクとシンボリックリンクを作成できる一時領域が必要です．
 
 ```bash
 python -B -m unittest -v research_tools.tests.test_infra_checks
+python -B -m research_tools.tests.ci_phase2 record
+python -B -m research_tools.tests.ci_phase2 sqlite
 ```
 
-結合試験には Docker Compose と cgroup v2 が必要です．Linux の一般ユーザーで以下を実行します．`unittest discover` ではスキップされるため，最後に試験ファイルを直接実行します．
+</details>
+
+<details>
+<summary>CPU Worker の Docker 結合試験</summary>
+
+Docker Compose と cgroup v2 が使える Linux 環境で，一般ユーザーとして実行します．`unittest discover` ではスキップされるため，試験ファイルを直接実行します．
 
 ```bash
 export COMPOSE_DISABLE_ENV_FILE=1
@@ -60,11 +96,39 @@ docker compose -f compose.yaml build worker
 python -B research_tools/tests/test_infra.py
 ```
 
-結果は `.local/phase1b/test-*/check-*.json` に保存されます．
+起動確認の結果は `.local/phase1b/test-*/check-*.json` に保存されます．実験記録の `run.json` とは別のファイルです．
+
+</details>
+
+<details>
+<summary>選択・採点のホスト試験</summary>
+
+Linux で `libseccomp.so.2` とハードリンクを使えることを確認します．
+
+```bash
+python -m pip install --only-binary=:all: -r research_tools/infra/requirements.lock
+python -B -m research_tools.tests.ci_phase2 selection
+```
+
+</details>
+
+<details>
+<summary>PostgreSQL 17 の結合試験</summary>
+
+[台帳の設定手順](research_tools/database/README.md#初期設定) に沿って，ローカルに試験専用の PostgreSQL 17 を用意します．[DB 用の Compose 設定](compose.db.yaml) も使えます．スキーマ作成権限のある試験用の接続先を，ホスト側の `TEST_DATABASE_URL` に `postgresql+psycopg://` 形式で指定します．共有 DB や実験用 DB は使いません．
+
+```bash
+python -m pip install --only-binary=:all: -r research_tools/database/requirements-db.txt
+python -B -m research_tools.tests.ci_phase2 postgres
+```
+
+このコマンドは接続先が未設定なら失敗します．通常の `unittest` で `test_phase2b` を実行すると，未設定の場合は PostgreSQL の4件がスキップされます．
+
+</details>
 
 ## プロジェクトメンバー向けの手順
 
-実験にはGoogle DriveとGoogle Colabを使います．連絡や質問はSlackのgr41のスレッドにまとめます．
+共同作業では Google Drive と Google Colab を使います．連絡や質問は Slack の gr41 のスレッドにまとめます．
 
 ### Google Drive のアクセス申請
 
@@ -75,7 +139,7 @@ python -B research_tools/tests/test_infra.py
 
 ### Google Colab での実行
 
-実験コードはこのリポジトリに含まれていません．ノートブックは版ごとに動作を検証してから，Google Driveの「02_実験用ノートブック」に追加します．共有後，各自の都合のよい時間に次の手順で実行します．
+学習・シミュレーション用のノートブックは版ごとに動作を検証してから，Google Drive の「02_実験用ノートブック」に追加します．共有後，各自の都合のよい時間に次の手順で実行します．
 
 1. 同じ版のノートブックをColabで開き，各自のマイドライブに作業用のコピーを保存します．
 2. CPUランタイムを選び，Pythonとライブラリの版を確認します．必要な設定はノートブック冒頭の手順に従います．
