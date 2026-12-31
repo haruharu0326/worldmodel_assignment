@@ -16,7 +16,7 @@ import tempfile
 import time
 from uuid import uuid4
 
-from research_tools.infra.check_env import inspect_environment
+from research_tools.infra.check_env import check_thread_pools, inspect_environment
 from research_tools.loops import worker
 
 OUTPUT = Path("/output")
@@ -69,6 +69,7 @@ def check_workers(count, timeout):
                     or info["parent_pid"] != os.getpid()
                     or info["workspace"] != child.name):
                 raise RuntimeError(f"Inconsistent startup record for {child.name}")
+            check_thread_pools(info.get("thread_pools"))
             workers.append(info)
 
     return {
