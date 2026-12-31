@@ -55,7 +55,7 @@ def run(name):
         suite = loader.discover("research_tools/tests", pattern="test_phase2a*.py")
         check(suite, 39)
     elif name == "selection":
-        check(loader.loadTestsFromName("research_tools.tests.test_phase2c"), 21)
+        check(loader.loadTestsFromName("research_tools.tests.test_phase2c"), 23)
     elif name in ("sqlite", "postgres"):
         # Run the four DB tests explicitly. No optional skips in either group.
         postgres = {

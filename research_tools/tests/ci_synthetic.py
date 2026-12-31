@@ -84,6 +84,7 @@ def verify(work):
     """Check the exact Docker outputs in a fresh PostgreSQL 17 schema; roll back on exit."""
     from research_tools.database import register
     from research_tools.tests.test_phase2b import CatalogTests
+    from research_tools.tests.test_phase2c import verify_example_states
 
     root = work / "source"
     runs = root / "runs"
@@ -101,7 +102,7 @@ def verify(work):
     case.assertEqual(choices, [dict(keep=[0, 1], restricted=1, full=2),
                                dict(keep=[2, 0], restricted=0, full=0)])
     case.assertEqual(summary, EXPECTED)
-    case.assertEqual([r["C"] for r in rr.read(runs / child[0] / "states.json")], [2, 0])
+    verify_example_states(rr.read(runs / child[0] / "states.json"))
     try:
         with case.postgresql() as conn:
             for stage, (uid, digest), kwargs in [
@@ -126,7 +127,7 @@ def verify(work):
                                   [(uid, path, rr.sha(runs / uid / path)) for uid, path in outputs])
     finally:
         case.doCleanups()
-    print("Verified synthetic run pair, 3 outputs, 5 metrics and rollback", parent, child, summary)
+    print("Verified synthetic run pair, 2 complete state rows, 3 outputs, 5 metrics and rollback", parent, child, summary)
 
 
 if __name__ == "__main__":

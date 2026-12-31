@@ -443,8 +443,8 @@ def check_bounds(r):
 
 
 def finish(folder, current, *, elapsed_seconds, peak_memory_bytes, failure=None,
-           last_confirmed=None):
-    """Publish once. Validation failures become failed runs and are re-raised."""
+           last_confirmed=None, verified_output_sha256=None):
+    """Publish once. Optionally require exact hashes of all previously verified outputs."""
     folder = Path(folder)
     record = check_start(folder)
     record.update(ended_at=now(), status="failed", outputs={}, last_confirmed=last_confirmed,
@@ -459,6 +459,9 @@ def finish(folder, current, *, elapsed_seconds, peak_memory_bytes, failure=None,
             match(record["contract"], fresh(current, watched=watched), "contract")
             record["outputs"] = inventory(folder, record["contract"]["outputs"],
                                           output=True, watched=watched)
+            if verified_output_sha256 is not None:
+                observed = {name: info["sha256"] for name, info in record["outputs"].items()}
+                match(verified_output_sha256, observed, "verified outputs")
             check_start(folder, record)
             _recheck(watched)
             record["status"] = "completed"
