@@ -7,7 +7,9 @@
 #
 # 結果は .local/phase1b/ に保存。Linux では先に書き込み可能な同ディレクトリを用意し、
 # 必要に応じて WORKER_USER をホストの UID:GID に合わせる。
-# WORKER_COUNT は子プロセス数。CPU・メモリの上限はコンテナ全体に適用する。
+# WORKER_COUNT は子プロセス数。CPU・メモリ・PID の上限はコンテナ全体に適用する。
+# cgroup v2 で上限を確認できない場合や、設定と一致しない場合は失敗する。
+# Docker を使わない単体試験: python -B -m unittest -v research_tools.tests.test_infra_checks
 # ホスト側の結合試験（ビルド後）: python research_tools/tests/test_infra.py
 
 services:
@@ -21,11 +23,13 @@ services:
     init: true
     restart: "no"
 
-    cpus: "${WORKER_CPUS:-2.0}"
-    mem_limit: "${WORKER_MEMORY:-4g}"
+    cpus: &worker_cpus "${WORKER_CPUS:-2.0}"
+    mem_limit: &worker_memory "${WORKER_MEMORY:-4g}"
     pids_limit: 64
     environment:
       WORKER_COUNT: "${WORKER_COUNT:-2}"
+      WORKER_CPUS: *worker_cpus
+      WORKER_MEMORY: *worker_memory
       # 親と各 Worker で、数値ライブラリの内部並列数を 1 に固定する。
       OMP_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"
