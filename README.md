@@ -1,21 +1,66 @@
 # worldmodel_assignment
 
-[研究計画書の目次を開く](docs/research_plan/README.md)
+世界モデルの予測精度と，その予測に基づく行動選択の信頼性との関係を調べます．
+
+[研究計画書の目次](docs/research_plan/README.md) ｜ [先行研究との比較と主張の根拠](docs/research_evidence.md)
 
 ## ディレクトリ構成
 
 ```text
 worldmodel_assignment/
+├── .github/
+│   └── workflows/              # GitHub Actions の設定
 ├── README.md                   # プロジェクト概要・共同作業の手順
 ├── compose.yaml                # CPU Worker用のDocker Compose設定
 ├── docs/                       # 研究資料
+│   ├── research_evidence.md    # 先行研究比較表・主張と根拠の対応表
 │   └── research_plan/          # 研究計画書
 └── research_tools/             # 研究支援ツール・実験基盤
     ├── AGENTS.md               # AIエージェントの作業規約
     ├── agents/                 # エージェントの役割・権限
+    ├── infra/                  # Dockerfile・依存関係・環境検査
     ├── loops/                  # CPU Workerの並列起動確認
-    └── rules/                  # 研究・実験に関する規約
+    ├── rules/                  # 研究・実験に関する規約
+    └── tests/                  # 試験コード
 ```
+
+## CPU Worker の動作確認
+
+[Worker の CI](.github/workflows/research-ci.yml) は，`main` 向けの PR で次のファイルを変更すると自動で動きます．README などの文書だけの変更では起動しません．
+
+- `research_tools/infra/`・`research_tools/loops/` 配下（`.md` を除く）と `research_tools/tests/test_infra*.py`
+- `compose.yaml`，`.dockerignore`，`.github/workflows/research-ci.yml`
+
+PR の **Checks** または [Actions の実行履歴](https://github.com/haruharu0326/worldmodel_assignment/actions/workflows/research-ci.yml) で，対象のコミットと `worker` ジョブのログを確認します．手動で確認する場合は，実行履歴の **Run workflow** を選びます．
+
+| 試験 | 確認すること |
+| --- | --- |
+| [単体試験](research_tools/tests/test_infra_checks.py)（9件） | ホスト上で資源上限やスレッド数を模擬し，異常値や取得漏れを検出できるかを確認します． |
+| [結合試験](research_tools/tests/test_infra.py)（1件） | Docker 内の実効上限，依存関係，入力の読み取り専用設定を確認します．Worker 数が 2 と 1 のときは各1件の JSON を保存し，0 のときは保存せずに拒否します． |
+
+上限はコンテナ全体で **2 CPU・4 GiB・PID 64** です．親プロセスと各 Worker で，数値ライブラリの各スレッドプールを 1 スレッドに制限します．
+
+両試験の件数とスキップなしの `OK`，保存した JSON 2件が合格条件です．必要な試験のスキップは[共通の試験方針](research_tools/AGENTS.md#共通の試験方針)に従い「未実施」とします．このジョブの確認範囲に，DB 登録，通し試験，世界モデルの学習・評価は含みません．
+
+### 手元で再確認する場合
+
+リポジトリ直下で Python 3.12 を使います．単体試験は Docker なしで実行できます．
+
+```bash
+python -B -m unittest -v research_tools.tests.test_infra_checks
+```
+
+結合試験には Docker Compose と cgroup v2 が必要です．Linux の一般ユーザーで以下を実行します．`unittest discover` ではスキップされるため，最後に試験ファイルを直接実行します．
+
+```bash
+export COMPOSE_DISABLE_ENV_FILE=1
+export WORKER_USER="$(id -u):$(id -g)"
+docker compose -f compose.yaml config --quiet
+docker compose -f compose.yaml build worker
+python -B research_tools/tests/test_infra.py
+```
+
+結果は `.local/phase1b/test-*/check-*.json` に保存されます．
 
 ## プロジェクトメンバー向けの手順
 
