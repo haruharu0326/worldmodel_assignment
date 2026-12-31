@@ -29,15 +29,15 @@ def plan():
     targets = scope(paths)
     with open(os.environ["GITHUB_OUTPUT"], "a") as outputs, \
             open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-        print("### Phase 2 自己点検", os.environ["GITHUB_SHA"], file=summary)
+        print("### 実験基盤の自己点検", os.environ["GITHUB_SHA"], file=summary)
         for name, enabled in targets.items():
             print(f"{name}={int(enabled)}", file=outputs)
             status = "実行対象" if enabled else "未導入の機能があるため未実施"
             print(f"- {name}　{status}", file=summary)
     if (targets["db"] or targets["selection"]) and not targets["record"]:
-        raise SystemExit("UNVERIFIED: DB 公開登録・選択の試験には #23 が必要です。")
+        raise SystemExit("UNVERIFIED: 台帳への登録や候補の選択を試験するには、実験記録の機能が必要です。")
     if os.environ.get("REQUIRE_E2E") == "1" and not targets["e2e"]:
-        raise SystemExit("UNVERIFIED: 通し試験には #23・#24・#26 が必要です。")
+        raise SystemExit("UNVERIFIED: 通し試験には実験記録、選択・採点、台帳の機能が必要です。")
 
 
 def check(suite, expected):

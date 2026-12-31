@@ -1,4 +1,4 @@
-# Phase 2A　実験記録と再利用
+# 実験記録と再利用
 
 [実験管理規約](../rules/experiment_management.md) に沿って、1つの実験群と学習シードの組を1ジョブとして扱う。実行ごとに専用のディレクトリを作り、開始時の条件を `started.json` に、実行結果を `run.json` に記録する。既存の `run.py check` が出力する `check-*.json` は起動確認として別に保存する。
 

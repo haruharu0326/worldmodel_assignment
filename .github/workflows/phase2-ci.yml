@@ -1,4 +1,4 @@
-name: Phase 2 CI
+name: 実験基盤の CI
 
 'on':
   pull_request:
@@ -30,6 +30,7 @@ concurrency:
 
 jobs:
   phase2:
+    name: 実験記録・選択・採点・台帳
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
