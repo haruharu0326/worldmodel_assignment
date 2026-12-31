@@ -15,7 +15,7 @@
 ```text
 worldmodel_assignment/
 ├── .github/
-│   └── workflows/              # Worker と Phase 2 の CI
+│   └── workflows/              # CPU Worker と実験基盤の自動試験
 ├── README.md                   # プロジェクト概要・共同作業の手順
 ├── compose.yaml                # CPU Worker の起動設定
 ├── compose.db.yaml             # PostgreSQL の起動設定
@@ -40,11 +40,11 @@ PR の **Checks** または下表の実行履歴で，対象コミットと各�
 | 実行履歴 | 現在の main で確認する内容 | 制限時間 |
 | --- | --- | --- |
 | [Worker](https://github.com/haruharu0326/worldmodel_assignment/actions/workflows/research-ci.yml) | 資源上限などを模擬する単体試験9件と，Docker で実測する結合試験1件 | 10分 |
-| [Phase 2](https://github.com/haruharu0326/worldmodel_assignment/actions/workflows/phase2-ci.yml) | CI の判定4件，実験記録39件，SQLite 8件，選択・採点23件，PostgreSQL 結合4件の計78件と，人工データの通し試験 | 20分 |
+| [実験基盤（記録・選択・採点・台帳）](https://github.com/haruharu0326/worldmodel_assignment/actions/workflows/phase2-ci.yml) | CI の判定4件，実験記録39件，SQLite 8件，選択・採点23件，PostgreSQL 結合4件の計78件と，人工データの通し試験 | 20分 |
 
 **Worker** では，コンテナ全体の実効上限（2 CPU・4 GiB・PID 64）と，親子プロセスで数値ライブラリの各スレッドプールが1スレッドに制限されていることを確認します．Worker 数を2と1にして起動すると，それぞれ1件の JSON が保存されます．0を指定したときは，保存せずにエラーになることも確認します．
 
-**Phase 2 の通し試験** では，次の手順で人工データを検証します．
+**人工データの通し試験** では，候補の選択から採点，台帳への登録までを確認します．
 
 1. CI 専用の Docker イメージで，2状態・各3候補から予測値だけで選択します．実測報酬の表は採点時にだけ使います．
 2. ホストで状態別の全項目と平均を検算し，選択と採点の記録を試験用の PostgreSQL に登録します．DB 接続情報は Worker に渡しません．
@@ -56,9 +56,9 @@ PR の **Checks** または下表の実行履歴で，対象コミットと各�
 
 - **両方**　`research_tools/infra/`・`research_tools/loops/` 配下，`research_tools/tests/test_infra*.py`，`compose.yaml`，`.dockerignore`
 - **Worker のみ**　[Worker のワークフロー](.github/workflows/research-ci.yml)
-- **Phase 2 のみ**　`research_tools/harness/`・`research_tools/database/` 配下，`research_tools/tests/` 直下のその他の Python ファイル，`compose.db.yaml`，[Phase 2 のワークフロー](.github/workflows/phase2-ci.yml)
+- **実験基盤のみ**　`research_tools/harness/`・`research_tools/database/` 配下，`research_tools/tests/` 直下のその他の Python ファイル，`compose.db.yaml`，[実験基盤のワークフロー](.github/workflows/phase2-ci.yml)
 
-手動実行する場合は，実行履歴の **Run workflow** から対象ブランチを選びます．Phase 2 の `require_e2e` は，必要な機能が揃っていない場合に失敗させる設定です（既定はオン）．機能が揃っていれば，オフでも通し試験を実行します．
+手動実行する場合は，実行履歴の **Run workflow** から対象ブランチを選びます．実験基盤の `require_e2e` は，通し試験に必要な機能が揃っていない場合に失敗させる設定です（既定はオン）．機能が揃っていれば，オフでも通し試験を実行します．
 
 ### 結果の読み方
 
@@ -122,7 +122,7 @@ python -m pip install --only-binary=:all: -r research_tools/database/requirement
 python -B -m research_tools.tests.ci_phase2 postgres
 ```
 
-このコマンドは接続先が未設定なら失敗します．通常の `unittest` で `test_phase2b` を実行すると，未設定の場合は PostgreSQL の4件がスキップされます．
+このコマンドは接続先が未設定なら失敗します．[台帳の単体試験](research_tools/database/README.md#試験) を通常の `unittest` で実行した場合は，接続先が未設定なら PostgreSQL の4件をスキップします．
 
 </details>
 

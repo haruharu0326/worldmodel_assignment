@@ -1,10 +1,10 @@
-# Phase 2B　実験記録の検索用データベース
+# 実験記録の検索用データベース
 
 実行原本は実行IDごとのファイルとして保管する。PostgreSQL 17 には照合済みの完了記録を登録し、実験条件と指標をまとめて検索できるようにする。登録はホスト側で行う。既存の CPU Worker は DB 接続情報も追加依存も必要としない。
 
-## 導入順
+## 登録に必要な機能
 
-Phase 2B 単独でスキーマの作成、人工データによるトランザクション試験、SQL の確認ができる。実行記録を取り込む公開関数は Phase 2A の `research_tools.harness.run_record` を呼び出す。2A が未導入なら、DB に接続する前に登録を停止する。2A と 2B の取り込み順はどちらが先でもよい。
+スキーマの作成、人工データによるトランザクション試験、SQL の確認には台帳の機能だけを使う。実行記録を登録するときは、公開関数 `register` が[実験記録の照合](../harness/README.md)を行う `research_tools.harness.run_record` を呼び出す。このモジュールを読み込めない場合は DB に接続する前に登録を停止する。
 
 ## 試験
 
@@ -21,7 +21,7 @@ python -m pip install -r research_tools/database/requirements-db.txt
 python -B -m alembic -c research_tools/database/alembic.ini upgrade head --sql
 ```
 
-ローカルの試験専用 PostgreSQL 17 で結合試験を行う場合は、スキーマ作成権限のある接続先を `TEST_DATABASE_URL` に指定して単体試験と同じコマンドを実行する。専用の一時スキーマで移行・登録・障害・検索を検査し、最後にトランザクション全体を取り消す。2A の導入後は公開関数で実行原本を再照合し、ハッシュ不一致・重複・出力差し替えを拒否する試験も行う。接続先を未指定の場合は4件、2A だけが未導入の場合は公開関数の2件をスキップする。
+ローカルの試験専用 PostgreSQL 17 で結合試験を行う場合は、スキーマ作成権限のある接続先を `TEST_DATABASE_URL` に指定して単体試験と同じコマンドを実行する。専用の一時スキーマで移行・登録・障害・検索を検査し、最後にトランザクション全体を取り消す。公開関数を使う試験では実行原本を再照合し、ハッシュ不一致・重複・出力差し替えを拒否することも確認する。接続先が未設定の場合は結合試験4件をスキップする。
 
 ## 初期設定
 
@@ -65,34 +65,35 @@ SQLAlchemy Engine を渡すと1トランザクションで確定する。ドラ�
 
 ## 人が確認する手順
 
-### マージせずに両PRを試す
+### 作業環境を用意する
 
-Python 3.12、Git、書き込み可能な空の親フォルダを用意する。普段の作業コピーに変更を入れず、2本を別々に取得する。以下は Bash または WSL2 の例。2A をすでに取り込んだ場合は、両方がある作業コピーだけでもよい。
+Python 3.12 と Git を使う。手元に実験記録と台帳のコードが揃っていれば、リポジトリ直下で `git rev-parse HEAD` を実行して対象の版を控える。新しく取得する場合は、書き込み可能な親フォルダで次のコマンドを実行する。
 
 ```bash
-git clone --depth 1 --branch research_tools/phase2a-run-record https://github.com/haruharu0326/worldmodel_assignment.git phase2a
-git clone --depth 1 --branch research_tools/phase2b-postgresql https://github.com/haruharu0326/worldmodel_assignment.git phase2b
-git -C phase2a rev-parse HEAD
-git -C phase2b rev-parse HEAD
-cd phase2b
+git clone --depth 1 --branch main https://github.com/haruharu0326/worldmodel_assignment.git
+cd worldmodel_assignment
+git rev-parse HEAD
+```
+
+Bash または WSL2 では、次の手順で仮想環境を用意する。
+
+```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r research_tools/database/requirements-db.txt
-export PYTHONPATH="$(cd ../phase2a && pwd)"
 ```
 
-Windows PowerShell の場合は同じ git コマンドを実行し、phase2b に移動した後、次の手順で設定する。仮想環境の有効化に制限がある場合は `python` を `.\.venv\Scripts\python.exe` に読み替える。
+Windows PowerShell では次の手順を使う。仮想環境の有効化に制限がある場合は、有効化を省き、以降の `python` を `.\.venv\Scripts\python.exe` に読み替える。
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r research_tools/database/requirements-db.txt
-$env:PYTHONPATH = (Resolve-Path ..\phase2a).Path
 ```
 
 ### 実行と期待値
 
-1. まず TEST_DATABASE_URL が未設定のターミナルから、下記の2つの試験を行う。2A のみの確認手順は phase2a の research_tools/harness/README.md にある。
+1. まず `TEST_DATABASE_URL` が未設定のターミナルで、下記の実験記録と台帳の試験を行う。[実験記録の確認手順](../harness/README.md#人が確認する手順)も参照。
 2. PostgreSQL 17 のローカル試験専用DBで、専用スキーマを作成できるユーザーを用意する。既存の共有DBや実験DBは使わない。接続先の例は `postgresql+psycopg://wm_test@127.0.0.1:5432/wm_test`。DB名とポートは実際の試験環境に合わせ、パスワードは接続ユーザーの pgpass などで管理する。
 3. Bash では `export TEST_DATABASE_URL='接続先'`、PowerShell では `$env:TEST_DATABASE_URL='接続先'` を指定して、同じ試験を再実行する。移行用の DATABASE_URL や Docker は不要。試験側で一時スキーマを作成し、最後にロールバックする。
 
@@ -101,17 +102,16 @@ python -B -m unittest -v research_tools.tests.test_phase2a_record research_tools
 python -B -m unittest -v research_tools.tests.test_phase2b
 ```
 
-| 条件 | 2A の期待値 | 2B の期待値 |
+| 試験用 PostgreSQL 17 の接続先 | 実験記録の試験 | 台帳の試験 |
 |---|---|---|
-| 両PR、DB接続先なし | 39件成功 | 8件成功、4件スキップ |
-| 2B 単独、試験用 PostgreSQL 17 あり | 対象外 | 10件成功、2件スキップ |
-| 両PR、試験用 PostgreSQL 17 あり | 39件成功 | 12件成功、スキップなし |
+| 未設定 | 39件成功 | 8件成功、結合試験4件をスキップ |
+| 設定済み | 39件成功 | 12件成功、スキップなし |
 
-シンボリックリンクを作れない環境では2Aの該当試験がスキップされる。試験名ごとの結果、実施日時、担当者、両方のコミット、Python と PostgreSQL の版をメモする。接続情報は記録に含めない。
+実験記録の試験には、ハードリンクとシンボリックリンクを作成できる一時領域を使う。シンボリックリンクを作れない環境では該当試験がスキップされる。試験名ごとの結果、実施日時、担当者、対象コミット、Python と PostgreSQL の版をメモする。接続情報は記録に含めない。
 
 ### 登録結果を自分で確かめる
 
-上記の両PRと試験用DBの設定で `python -B` を起動する。次の例は実験用ファイルを使わずに、登録済みの親と異なる選択結果を入力したときの行数を確認する。試験用の内部関数を使う。実際の取込は必ず公開関数 register を経由する。
+試験用 DB の接続先を設定した仮想環境で `python -B` を起動する。次の例は実験用ファイルを使わずに、登録済みの親と異なる選択結果を入力したときの行数を確認する。試験用の内部関数を使う。実際の取込は必ず公開関数 register を経由する。
 
 ```python
 from research_tools.tests.test_phase2b import CatalogTests, synthetic, evaluation, DIGEST

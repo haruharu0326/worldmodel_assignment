@@ -1,4 +1,3 @@
-# main と #25 用。Phase 2 は別途「拡張版」で確認する。
 name: Research tools CI (Worker)
 'on':
   pull_request:
@@ -36,7 +35,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - name: 単体試験 | #25 の模擬値による検査
+      - name: 単体試験 | CPU・メモリ・スレッド数などの模擬値による検査
         run: |
           python -V
           git rev-parse HEAD
@@ -46,7 +45,7 @@ jobs:
             grep -Eq '^Ran 9 tests in ' "$RUNNER_TEMP/unit.log"
             grep -Fxq 'OK' "$RUNNER_TEMP/unit.log"
           else
-            echo '単体試験は対象外（#25 導入前）。実効上限の厳密な照合は未確認。' >> "$GITHUB_STEP_SUMMARY"
+            echo '単体試験は対象外（対象の版に試験ファイルがありません）。実効上限の厳密な照合は未確認。' >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: 結合試験 | Docker Compose 実測・保存・不正な Worker 数の拒否
         run: |
