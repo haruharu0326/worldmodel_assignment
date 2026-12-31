@@ -1,0 +1,63 @@
+# main と #25 用。Phase 2 は別途「拡張版」で確認する。
+name: Research tools CI (Worker)
+'on':
+  pull_request:
+    branches: [main]
+    paths:
+      - 'research_tools/infra/**'
+      - 'research_tools/loops/**'
+      - 'research_tools/tests/test_infra*.py'
+      - '!research_tools/**/*.md'
+      - 'compose.yaml'
+      - '.dockerignore'
+      - '.github/workflows/research-ci.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+concurrency:
+  group: worker-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      COMPOSE_DISABLE_ENV_FILE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: 単体試験 | #25 の模擬値による検査
+        run: |
+          python -V
+          git rev-parse HEAD
+          t=research_tools/tests/test_infra_checks.py
+          if [[ -f "$t" ]] || { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git cat-file -e "HEAD^1:$t" 2>/dev/null; }; then
+            python -B -m unittest -v research_tools.tests.test_infra_checks 2>&1 | tee "$RUNNER_TEMP/unit.log"
+            grep -Eq '^Ran 9 tests in ' "$RUNNER_TEMP/unit.log"
+            grep -Fxq 'OK' "$RUNNER_TEMP/unit.log"
+          else
+            echo '単体試験は対象外（#25 導入前）。実効上限の厳密な照合は未確認。' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: 結合試験 | Docker Compose 実測・保存・不正な Worker 数の拒否
+        run: |
+          export WORKER_USER="$(id -u):$(id -g)"
+          docker compose version
+          docker compose -f compose.yaml config --quiet
+          docker compose -f compose.yaml build worker
+          python -B research_tools/tests/test_infra.py 2>&1 | tee "$RUNNER_TEMP/worker.log"
+          grep -Eq '^Ran 1 test in ' "$RUNNER_TEMP/worker.log"
+          grep -Fxq 'OK' "$RUNNER_TEMP/worker.log"
+          reports=(.local/phase1b/test-*/check-*.json)
+          test "${#reports[@]}" = 2
+          cat "${reports[@]}"
+          echo "Worker 自己点検 / $GITHUB_SHA / 証拠は上記ログと JSON 2件。DB・通し試験は含まない。" >> "$GITHUB_STEP_SUMMARY"
