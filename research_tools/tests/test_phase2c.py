@@ -68,6 +68,17 @@ def make_job(directory):
     return root, env, rr.sha(root/"job.json"), rr.sha(root/"private/truth.csv")
 
 
+def verify_example_states(rows):
+    """Hand-computed from the two truth rows in make_job, independent of scoring.score."""
+    expected = [
+        dict(state=0, best=9.0, best_kept=7.0, J_short=4.0, J_full=9.0,
+             C=2.0, D=3.0, L_short=5.0, L_full=0.0, retained=False),
+        dict(state=1, best=10.0, best_kept=10.0, J_short=10.0, J_full=10.0,
+             C=0.0, D=0.0, L_short=0.0, L_full=0.0, retained=True),
+    ]
+    rr.match(expected, rows, "states.json")
+
+
 class Selection(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -111,7 +122,37 @@ class Selection(unittest.TestCase):
                          {"run_id": selected[0], "sha256": selected[1]})
         self.assertEqual(rr.read(result/"summary.json"),
                          dict(C=1, D=1.5, L_short=2.5, L_full=0, retained=0.5))
-        self.assertEqual([x["C"] for x in rr.read(result/"states.json")], [2, 0])
+        verify_example_states(rr.read(result/"states.json"))
+
+    def test_swapped_state_values_keep_the_same_mean(self):
+        uid, _ = self.evaluate(self.select())
+        rows = rr.read(self.runs/uid/"states.json")
+        for key in ("state", "D", "L_short", "J_full", "retained"):
+            with self.subTest(key=key):
+                swapped = [dict(row) for row in rows]
+                swapped[0][key], swapped[1][key] = rows[1][key], rows[0][key]
+                with self.assertRaisesRegex(rr.Hold, "states.json"):
+                    verify_example_states(swapped)
+
+    def test_changed_output_between_readback_and_finish(self):
+        parent = self.select()
+        for filename in ("choices.json", "states.json", "summary.json"):
+            with self.subTest(filename=filename):
+                uid = "changed-" + Path(filename).stem
+                path = self.runs/uid/filename
+
+                def observe():
+                    # The final environment observation follows output validation.
+                    if path.exists():
+                        path.write_bytes(b"{}")
+                    return self.env
+
+                select = filename == "choices.json"
+                options = {} if select else dict(parent=parent, truth_sha=self.truth)
+                with self.assertRaisesRegex(rr.Hold, "verified outputs"):
+                    p.execute(self.root, observe, "select" if select else "evaluate", "test",
+                              plan_sha=self.plan, run_id=uid, **options)
+                self.assertEqual(rr.read(path.parent/"run.json")["status"], "failed")
 
     def test_kernel_denies_readable_truth_after_lock(self):
         self.assertTrue(self.private.read_bytes())

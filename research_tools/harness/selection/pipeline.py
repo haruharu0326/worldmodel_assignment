@@ -138,15 +138,19 @@ def execute(root, environment, stage, operator, *, plan_sha, parent=None, truth_
             truth = validation.load_truth(root, contract, identity)
             rows, means = scoring.score(choices, truth)
             outputs = {"states.json": rows, "summary.json": means}
+        verified = {}
         for name, obj in outputs.items():
             rr.publish(folder / name, obj)
-            rr.match(obj, rr.read(folder / name), name)
+            raw = rr.file_at(folder, name).read_bytes()
+            rr.match(obj, rr.parse(raw), name)
+            verified[name] = sha256(raw).hexdigest()
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
     except (Exception, KeyboardInterrupt) as exc:
         rr.finish(folder, snapshot, elapsed_seconds=time.monotonic()-start, peak_memory_bytes=None,
                   failure=f"{type(exc).__name__} {str(exc)[:200]}", last_confirmed="started.json")
         raise
-    saved = rr.finish(folder, snapshot, elapsed_seconds=time.monotonic()-start, peak_memory_bytes=peak)
+    saved = rr.finish(folder, snapshot, elapsed_seconds=time.monotonic()-start,
+                      peak_memory_bytes=peak, verified_output_sha256=verified)
     raw = rr.file_at(folder, "run.json").read_bytes()
     rr.match(saved, rr.parse(raw), "run.json")
     return folder.name, sha256(raw).hexdigest()
