@@ -1,0 +1,135 @@
+name: Phase 2 CI
+
+'on':
+  pull_request:
+    branches: [main]
+    paths:
+      - 'research_tools/harness/**'
+      - 'research_tools/database/**'
+      - 'research_tools/infra/**'
+      - 'research_tools/loops/**'
+      - 'research_tools/tests/*.py'
+      - '!research_tools/**/*.md'
+      - 'compose.yaml'
+      - 'compose.db.yaml'
+      - '.dockerignore'
+      - '.github/workflows/phase2-ci.yml'
+  workflow_dispatch:
+    inputs:
+      require_e2e:
+        description: '通し試験の前提が未導入なら失敗にする（揃っていれば常に実行）'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase2-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  phase2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      COMPOSE_DISABLE_ENV_FILE: '1'
+      COMPOSE_PROJECT_NAME: wm${{ github.run_id }}x${{ github.run_attempt }}
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: CI の判定処理と対象版を確認
+        id: plan
+        env:
+          REQUIRE_E2E: ${{ inputs.require_e2e && '1' || '0' }}
+        run: |
+          python -V
+          git rev-parse HEAD
+          python -m py_compile research_tools/tests/ci_synthetic.py
+          python -B -m research_tools.tests.ci_phase2 gates
+          python -B -m research_tools.tests.ci_phase2 plan
+
+      - name: 単体試験 | 実験記録・再利用（39件）
+        id: record
+        if: steps.plan.outputs.record == '1'
+        run: python -B -m research_tools.tests.ci_phase2 record
+
+      - name: 単体試験 | SQLite 台帳（8件）
+        id: sqlite
+        if: steps.plan.outputs.db == '1'
+        run: python -B -m research_tools.tests.ci_phase2 sqlite
+
+      - name: ホスト試験 | 選択・採点と Linux 子プロセス隔離（21件）
+        id: selection
+        if: steps.plan.outputs.selection == '1'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libseccomp2
+          python -m pip install --only-binary=:all: -r research_tools/infra/requirements.lock
+          python -B -c 'from research_tools.harness.selection import isolation; print("libseccomp", isolation.version())'
+          python -B -m research_tools.tests.ci_phase2 selection
+
+      - name: 通し試験 1/2 | Docker で人工データを選択・採点・保存
+        id: compute
+        if: steps.plan.outputs.e2e == '1'
+        run: |
+          export WORKER_USER="$(id -u):$(id -g)"
+          docker compose version
+          # CI 専用の派生イメージ。通常の Worker 定義は変更しない。
+          {
+            cat research_tools/infra/Dockerfile
+            echo
+            echo 'USER root'
+            echo 'RUN apt-get update && apt-get install -y --no-install-recommends libseccomp2'
+            echo 'USER 1000:1000'
+          } | docker build -f - -t "$COMPOSE_PROJECT_NAME-synthetic" .
+          python -B -m research_tools.tests.ci_synthetic compute
+
+      - name: 結合試験 | PostgreSQL 17（4件）と通し試験 2/2 の台帳照合
+        id: postgres
+        if: steps.plan.outputs.db == '1'
+        env:
+          E2E: ${{ steps.plan.outputs.e2e }}
+        run: |
+          python -m pip install --only-binary=:all: -r research_tools/database/requirements-db.txt
+          python -B -m alembic -c research_tools/database/alembic.ini upgrade head --sql > "$RUNNER_TEMP/schema.sql"
+          test -s "$RUNNER_TEMP/schema.sql"
+          WM_DB_PASSWORD=$(openssl rand -hex 24)
+          test -n "$WM_DB_PASSWORD"
+          echo "::add-mask::$WM_DB_PASSWORD"
+          export WM_DB_PASSWORD WM_DB_PORT=55432
+          echo 'services: {db: {cpus: 1.0, mem_limit: 1g, pids_limit: 128}}' > "$RUNNER_TEMP/db-limit.yml"
+          db=(docker compose -p "${COMPOSE_PROJECT_NAME}db" -f compose.db.yaml -f "$RUNNER_TEMP/db-limit.yml")
+          trap '"${db[@]}" down -v --timeout 5' EXIT
+          "${db[@]}" up -d --wait --wait-timeout 90 db
+          "${db[@]}" exec -T db postgres --version
+          export TEST_DATABASE_URL="postgresql+psycopg://wm_owner:${WM_DB_PASSWORD}@127.0.0.1:${WM_DB_PORT}/worldmodel"
+          python -B -m research_tools.tests.ci_phase2 postgres
+          echo 'PostgreSQL 結合試験 4件成功' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$E2E" == 1 ]]; then
+            echo '::group::通し試験 2/2 | ホストで再検算・登録・原本照合'
+            python -B -m research_tools.tests.ci_synthetic verify
+            echo '::endgroup::'
+            echo '人工データの通し試験成功（親子2件・出力3件・指標5件とロールバックを確認）' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: 実施結果を記録
+        if: always()
+        run: |
+          {
+            echo '- 実験記録 ${{ steps.record.outcome }} / SQLite ${{ steps.sqlite.outcome }} / 選択・採点 ${{ steps.selection.outcome }}'
+            echo '- Docker 人工データ ${{ steps.compute.outcome }} / DB と対象時の原本照合 ${{ steps.postgres.outcome }}'
+            echo '未実施の試験は成功に含みません。必要な試験の不足は UNVERIFIED，未解決 P0・P1 は HOLD を優先します。'
+          } >> "$GITHUB_STEP_SUMMARY"
