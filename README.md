@@ -14,8 +14,11 @@
 
 ```text
 worldmodel_assignment/
+├── .agents/skills/             # Codex が各 Skill を読み込むためのリンク
+├── .claude/skills/             # Claude Code が同じ Skill を読み込むためのリンク
 ├── .github/
 │   └── workflows/              # CPU Worker と実験基盤の自動試験
+├── CLAUDE.md                   # ルートでの Claude Code 起動時に作業規約を読み込む
 ├── README.md                   # プロジェクト概要・共同作業の手順
 ├── compose.yaml                # CPU Worker の起動設定
 ├── compose.db.yaml             # PostgreSQL の起動設定
@@ -30,8 +33,29 @@ worldmodel_assignment/
     ├── infra/                  # Dockerfile・依存関係・環境検査
     ├── loops/                  # CPU Worker の並列起動確認
     ├── rules/                  # 研究・実験に関する規約
+    ├── skills/                 # 研究レビューの手順
+    │   ├── literature-gap-analysis/  # 先行研究との差分分析
+    │   └── claim-evidence-gate/      # 主張と根拠の照合
     └── tests/                  # 試験コード・人工データの通し試験
 ```
+
+## 研究レビューに使う Skills
+
+このリポジトリを開き，次のコマンドの後にスペースを入れて依頼内容を書きます．Codex と Claude Code は同じ手順を使います．
+
+| 手順 | Codex | Claude Code |
+| --- | --- | --- |
+| [先行研究との差分分析](research_tools/skills/literature-gap-analysis/SKILL.md) | `$literature-gap-analysis` | `/literature-gap-analysis` |
+| [主張と根拠の照合](research_tools/skills/claim-evidence-gate/SKILL.md) | `$claim-evidence-gate` | `/claim-evidence-gate` |
+
+**依頼の例**
+
+- Codex　`$literature-gap-analysis 研究計画書の第6.1節と文献[4]を比較し，探索量を増やしたときの平均成績と個別の低下をどう評価しているか整理して。`
+- Claude Code　`/claim-evidence-gate 研究計画書の第6.1節にある探索量に関する主張を文献[4]と[8]の原典に照らし，確認できた範囲と不足する根拠を示して。`
+
+各 Skill は[レビュー用の表](docs/research_evidence.md)に合わせて，追加・修正する行の案を返します．ファイルへの反映は更新を依頼した場合に限ります．検証判定と，研究者による主張の採否・公開の承認は分けて扱います．Claude Code はリポジトリ直下で起動すると，[CLAUDE.md](CLAUDE.md) から[作業規約](research_tools/AGENTS.md)を読み込みます．
+
+`.agents/skills/` と `.claude/skills/` から `research_tools/skills/` の各フォルダを相対シンボリックリンクで参照します．リンクが通常ファイルとして展開される環境では，上表の `SKILL.md` のパスを指定して「この手順に従って」と依頼してください．
 
 ## GitHub Actions での確認
 
