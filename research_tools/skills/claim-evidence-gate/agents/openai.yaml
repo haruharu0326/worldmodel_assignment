@@ -1,0 +1,4 @@
+interface:
+  display_name: "主張と根拠の照合"
+  short_description: "原稿の主張を文献や実験記録と照合し、検証判定と残件を示す"
+  default_prompt: "$claim-evidence-gate で、指定した原稿の各主張を根拠と照合し、主張・根拠対応表の行案を示してください。"
