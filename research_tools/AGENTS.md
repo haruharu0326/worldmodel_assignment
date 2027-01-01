@@ -18,7 +18,8 @@
 | 実験を準備・記録・再開したい | [実験管理](rules/experiment_management.md) | 条件、実行ID、原本、引継ぎ |
 | 00の結果ZIPを照合したい | [再現性と検算](rules/reproducibility.md) | 版、成立条件、比較範囲、差異の原因 |
 | 結果・報告書を査読したい | [レビューと判定](rules/review_policy.md) | 指摘の重要度、証拠、検証結果、次の確認 |
-| 先行研究との差分や主要な主張を確認したい | [研究の妥当性](rules/research_integrity.md)・[根拠の記録](../docs/research_evidence.md)・[レビューと判定](rules/review_policy.md) | 原典の該当箇所、実行記録、主張の範囲、人の採否 |
+| 先行研究との差分を調べたい | [先行研究との差分分析](skills/literature-gap-analysis/SKILL.md)・[研究の妥当性](rules/research_integrity.md)・[根拠の記録](../docs/research_evidence.md) | 原典の該当箇所、共通条件、相違点、未確認点 |
+| 主要な主張の根拠を確認したい | [主張と根拠の照合](skills/claim-evidence-gate/SKILL.md)・[根拠の記録](../docs/research_evidence.md)・[レビューと判定](rules/review_policy.md) | 原典と実行記録、主張の範囲、検証判定、人の採否 |
 
 複数の作業を含む場合は該当する規約を組み合わせる。例えば00の照合では、実験管理で元の実行を特定し、再現性と検算の手順で比較し、レビューと判定の基準で結果を返す。
 

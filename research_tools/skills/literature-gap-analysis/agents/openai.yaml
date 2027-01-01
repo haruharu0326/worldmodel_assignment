@@ -1,0 +1,4 @@
+interface:
+  display_name: "先行研究との差分分析"
+  short_description: "先行研究と本研究の共通条件・相違点・未確認点を原典から整理する"
+  default_prompt: "$literature-gap-analysis で、指定した論文と研究計画書を比較し、先行研究比較表の行案を示してください。"
