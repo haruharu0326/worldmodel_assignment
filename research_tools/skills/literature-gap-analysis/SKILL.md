@@ -5,7 +5,8 @@ description: 世界モデル研究で、指定論文との比較、関連研究�
 
 # 先行研究との差分を調べる
 
-[作業規約](../../AGENTS.md)と[研究の妥当性](../../rules/research_integrity.md)に従う。
+相対リンクはリポジトリ内の `research_tools/skills/literature-gap-analysis/` を基準にたどる。
+最初に[作業規約](../../AGENTS.md)と[研究の妥当性](../../rules/research_integrity.md)を読み、従う。
 独立検算者に渡す資料を作る場合は、初回回答を記録するまで両表・結論・反例を渡さない。
 
 ## 比較の進め方

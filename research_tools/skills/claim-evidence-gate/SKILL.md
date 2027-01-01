@@ -5,7 +5,8 @@ description: 世界モデル研究で、原稿の主張・数値・引用を文�
 
 # 主張と根拠を照合する
 
-[作業規約](../../AGENTS.md)と[研究の妥当性](../../rules/research_integrity.md)に従う。
+相対リンクはリポジトリ内の `research_tools/skills/claim-evidence-gate/` を基準にたどる。
+最初に[作業規約](../../AGENTS.md)と[研究の妥当性](../../rules/research_integrity.md)を読み、従う。
 独立検算者への依頼では、初回回答を記録するまで入力と式だけを渡し、両表・結論・反例を伏せる。AIの照合や同一条件の再実行を[人間の独立検算](../../rules/reproducibility.md)に数えない。
 
 ## 照合の進め方
